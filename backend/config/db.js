@@ -3,6 +3,11 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 
 let mongod = null;
 
+/**
+ * Establishes MongoDB connection with retry mechanism.
+ * Falls back to in-memory MongoDB in dev if MONGODB_URI is absent.
+ * @param {number} retries - Maximum retry attempts
+ */
 const connectDB = async (retries = 3) => {
   for (let attempt = 1; attempt <= retries; attempt++) {
     try {
