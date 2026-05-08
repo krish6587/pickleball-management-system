@@ -1,3 +1,7 @@
+/**
+ * Register a new user account and dispatch verification OTP.
+ * @route POST /api/auth/register
+ */
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import User from '../models/User.js';
