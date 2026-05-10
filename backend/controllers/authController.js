@@ -1,4 +1,8 @@
 /**
+ * Authenticate user credentials and return JWT session token.
+ * @route POST /api/auth/login
+ */
+/**
  * Register a new user account and dispatch verification OTP.
  * @route POST /api/auth/register
  */
