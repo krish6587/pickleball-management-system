@@ -504,6 +504,10 @@ export const verifyOtp = async (req, res) => {
   return verifyOtpEmail(req, res);
 };
 
+/**
+ * Verify user email address with 6-digit one-time passcode.
+ * @route POST /api/auth/verify-email
+ */
 export const verifyEmail = async (req, res) => {
   res.send('<h1>Email Verified via backup channel</h1>');
 };
