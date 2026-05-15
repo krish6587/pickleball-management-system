@@ -1,4 +1,8 @@
 /**
+ * Initiate password reset flow and send temporary OTP code.
+ * @route POST /api/auth/forgot-password
+ */
+/**
  * Authenticate user credentials and return JWT session token.
  * @route POST /api/auth/login
  */
