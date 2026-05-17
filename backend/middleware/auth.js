@@ -1,6 +1,10 @@
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 
+/**
+ * JWT Authentication guard middleware.
+ * Verifies bearer token from authorization headers.
+ */
 export const protect = async (req, res, next) => {
   let token;
 
