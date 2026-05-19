@@ -1,3 +1,4 @@
+// Standard API rate limiter to mitigate denial-of-service and brute force
 import rateLimit from 'express-rate-limit';
 
 const isDev = process.env.NODE_ENV !== 'production';
