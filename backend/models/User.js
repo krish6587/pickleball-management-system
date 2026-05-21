@@ -1,6 +1,10 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 
+/**
+ * User schema definition with role-based access control.
+ * Roles: admin, organizer, player
+ */
 const userSchema = new mongoose.Schema(
   {
     username: {
