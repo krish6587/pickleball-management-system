@@ -19,6 +19,9 @@ const editorAssignmentSchema = new mongoose.Schema({
   },
 });
 
+/**
+ * Tournament schema tracking stages, formats, participants, and brackets.
+ */
 const tournamentSchema = new mongoose.Schema(
   {
     name: {
