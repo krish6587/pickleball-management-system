@@ -29,6 +29,9 @@ const pointLogSchema = new mongoose.Schema({
   receiverSide: String, // 'Right' or 'Left'
 });
 
+/**
+ * Match schema tracking rounds, court schedules, sets, and winner.
+ */
 const matchSchema = new mongoose.Schema(
   {
     tournamentId: {
