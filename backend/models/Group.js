@@ -1,5 +1,8 @@
 import mongoose from 'mongoose';
 
+/**
+ * Group schema representing pools in round-robin tournament stages.
+ */
 const groupSchema = new mongoose.Schema(
   {
     tournamentId: {
