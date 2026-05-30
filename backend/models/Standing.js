@@ -1,5 +1,8 @@
 import mongoose from 'mongoose';
 
+/**
+ * Tournament standings schema maintaining wins, losses, points, and tiebreakers.
+ */
 const standingSchema = new mongoose.Schema(
   {
     tournamentId: {
