@@ -1,5 +1,8 @@
 import mongoose from 'mongoose';
 
+/**
+ * Delegated editor permissions for tournament court scorekeepers.
+ */
 const editorAssignmentSchema = new mongoose.Schema({
   tournamentId: {
     type: mongoose.Schema.Types.ObjectId,
