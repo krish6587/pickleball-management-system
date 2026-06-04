@@ -15,6 +15,10 @@ const generateOTP = () => {
   return Math.floor(100000 + Math.random() * 900000).toString();
 };
 
+/**
+ * Create a new tournament with configured format and categories.
+ * @route POST /api/tournaments
+ */
 export const createTournament = async (req, res) => {
   const {
     name,
