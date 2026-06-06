@@ -86,6 +86,10 @@ export const createTournament = async (req, res) => {
   }
 };
 
+/**
+ * Retrieve list of active and upcoming tournaments.
+ * @route GET /api/tournaments
+ */
 export const getTournaments = async (req, res) => {
   try {
     let filter = {};
