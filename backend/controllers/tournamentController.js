@@ -109,6 +109,10 @@ export const getTournaments = async (req, res) => {
   }
 };
 
+/**
+ * Fetch detailed tournament profile, participants, and schedule.
+ * @route GET /api/tournaments/:id
+ */
 export const getTournamentById = async (req, res) => {
   try {
     const tournament = await Tournament.findById(req.params.id)
