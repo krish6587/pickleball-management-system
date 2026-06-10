@@ -561,6 +561,10 @@ export const verifyEditor = async (req, res) => {
 // @desc    Update tournament details
 // @route   PUT /api/tournaments/:id
 // @access  Private/Admin
+/**
+ * Update tournament settings, dates, and venue information.
+ * @route PUT /api/tournaments/:id
+ */
 export const updateTournament = async (req, res) => {
   try {
     const tournament = await Tournament.findById(req.params.id);
