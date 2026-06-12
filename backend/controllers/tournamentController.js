@@ -621,6 +621,10 @@ export const updateTournament = async (req, res) => {
 // @desc    Delete tournament (cascade delete all related data)
 // @route   DELETE /api/tournaments/:id
 // @access  Private/Admin
+/**
+ * Remove tournament and associated matches.
+ * @route DELETE /api/tournaments/:id
+ */
 export const deleteTournament = async (req, res) => {
   try {
     const tournament = await Tournament.findById(req.params.id);
