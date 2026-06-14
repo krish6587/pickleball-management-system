@@ -1,3 +1,7 @@
+/**
+ * Fetch matches with optional status and court filters.
+ * @route GET /api/matches
+ */
 import Match from '../models/Match.js';
 import Tournament from '../models/Tournament.js';
 import Group from '../models/Group.js';
