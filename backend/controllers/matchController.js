@@ -1,4 +1,8 @@
 /**
+ * Record set scores and resolve match winner.
+ * @route PUT /api/matches/:id/score
+ */
+/**
  * Fetch matches with optional status and court filters.
  * @route GET /api/matches
  */
