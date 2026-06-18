@@ -40,6 +40,10 @@ const checkEditPermission = async (match, user) => {
   return false;
 };
 
+/**
+ * Update match schedule, court assignment, and referee.
+ * @route PUT /api/matches/:id/details
+ */
 export const updateMatchDetails = async (req, res) => {
   const { scheduledTime, courtNumber, status } = req.body;
 
