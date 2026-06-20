@@ -1,3 +1,7 @@
+/**
+ * Generate AI-driven tournament performance analysis and insights.
+ * @route POST /api/ai/analyze
+ */
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import Tournament from '../models/Tournament.js';
 import Group from '../models/Group.js';
