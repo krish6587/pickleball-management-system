@@ -1,4 +1,8 @@
 /**
+ * Handle interactive AI chatbot queries regarding tournament rules and schedule.
+ * @route POST /api/ai/chat
+ */
+/**
  * Generate AI-driven tournament performance analysis and insights.
  * @route POST /api/ai/analyze
  */
