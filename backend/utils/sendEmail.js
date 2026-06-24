@@ -1,3 +1,7 @@
+/**
+ * Dispatch transactional email with fallback provider cascade.
+ * Providers: Brevo API -> Resend -> Local SMTP
+ */
 import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
 
