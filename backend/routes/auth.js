@@ -13,6 +13,7 @@ import {
 import { protect } from '../middleware/auth.js';
 import { authLimiter } from '../middleware/rateLimiter.js';
 
+// Authentication and user profile route definitions
 const router = express.Router();
 
 router.post('/send-otp-email', authLimiter, sendOtpEmail);
