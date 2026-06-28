@@ -12,6 +12,7 @@ import {
 } from '../controllers/tournamentController.js';
 import { protect, adminOnly, optionalAuth } from '../middleware/auth.js';
 
+// Tournament lifecycle and bracket management endpoints
 const router = express.Router();
 
 router.route('/')
