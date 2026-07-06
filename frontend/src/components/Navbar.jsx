@@ -2,6 +2,9 @@ import React, { useState } from "react";
 import { useNavigate, useLocation, Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
+/**
+ * Global top navigation bar with dynamic session status.
+ */
 export default function Navbar({ active, onNavigate }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
