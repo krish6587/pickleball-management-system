@@ -1,3 +1,6 @@
+/**
+ * Tournament preview card with status badges and quick registration action.
+ */
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Shield, Users, Activity, ExternalLink } from 'lucide-react';
