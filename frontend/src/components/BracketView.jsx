@@ -1,3 +1,6 @@
+/**
+ * Interactive tournament knockout bracket visualization.
+ */
 import React from 'react';
 import { Trophy, HelpCircle } from 'lucide-react';
 
