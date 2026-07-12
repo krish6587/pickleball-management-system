@@ -1,3 +1,6 @@
+/**
+ * Filterable match listing with real-time score indicators.
+ */
 import React from 'react';
 import { Calendar, MapPin, Play, Edit3, Award } from 'lucide-react';
 
