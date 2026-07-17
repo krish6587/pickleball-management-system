@@ -1,3 +1,6 @@
+/**
+ * Modal dialog for match score entry and tiebreaker validation.
+ */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   X, Award, RotateCcw, ShieldAlert, Check, Trophy,
