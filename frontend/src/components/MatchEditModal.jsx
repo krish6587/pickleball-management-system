@@ -1,3 +1,6 @@
+/**
+ * Modal editor for adjusting match time, court, and referee assignments.
+ */
 import React, { useState, useEffect } from 'react';
 import { X, Calendar, MapPin, Loader2 } from 'lucide-react';
 
