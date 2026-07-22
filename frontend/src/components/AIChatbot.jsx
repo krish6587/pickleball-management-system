@@ -1,3 +1,6 @@
+/**
+ * AI assistant widget for answering tournament FAQs and rule questions.
+ */
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
