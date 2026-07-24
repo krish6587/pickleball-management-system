@@ -61,6 +61,9 @@ const parseMarkdown = (text) => {
   return result.join('');
 };
 
+/**
+ * Analytics component visualizing tournament statistics and AI predictions.
+ */
 export default function AITournamentAnalysis({ tournamentId }) {
   const { token, API_URL } = useAuth();
   const [analysis, setAnalysis] = useState('');
