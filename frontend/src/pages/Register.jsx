@@ -1,3 +1,6 @@
+/**
+ * Registration page component with validation and OTP code verification.
+ */
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
