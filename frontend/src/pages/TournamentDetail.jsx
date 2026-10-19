@@ -134,7 +134,6 @@ const TournamentDetail = () => {
   const availableCategories = tournament.categories && tournament.categories.length > 0 ? tournament.categories : ['Default'];
   
   const filteredGroups = groups.filter(g => !g.category || g.category === selectedCategoryFilter || (g.category === 'Default' && selectedCategoryFilter === 'Default'));
-  const filteredTeams = teams.filter(t => !t.category || t.category === selectedCategoryFilter || (t.category === 'Default' && selectedCategoryFilter === 'Default'));
   const filteredMatches = matches.filter(m => !m.category || m.category === selectedCategoryFilter || (m.category === 'Default' && selectedCategoryFilter === 'Default'));
   const filteredStandings = standings.filter(s => !s.category || s.category === selectedCategoryFilter || (s.category === 'Default' && selectedCategoryFilter === 'Default'));
   

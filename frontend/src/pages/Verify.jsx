@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Trophy, ShieldCheck, Mail, Loader2, ArrowLeft } from 'lucide-react';
+import { ShieldCheck, Loader2, ArrowLeft } from 'lucide-react';
 
 const Verify = () => {
   const location = useLocation();
