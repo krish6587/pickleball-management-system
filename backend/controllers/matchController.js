@@ -1,208 +1,320 @@
+/**
+ * Record set scores and resolve match winner.
+ * @route PUT /api/matches/:id/score
+ */
+/**
+ * Fetch matches with optional status and court filters.
+ * @route GET /api/matches
+ */
+import Match from '../models/Match.js';
 import Tournament from '../models/Tournament.js';
 import Group from '../models/Group.js';
 import Team from '../models/Team.js';
-import Match from '../models/Match.js';
 import Standing from '../models/Standing.js';
-import mongoose from 'mongoose';
-import { result, rally, rank } from '../rules.js';
-mongoose.set('transactionAsyncLocalStorage', true);
-function fail(status, message) {
-  throw Object.assign(Error(message), { status });
-}
-const fields =
-  'games currentGameIndex servingTeam serverNumber currentServerName currentReceiverName serverSide receiverSide evenA evenB status'.split(
-    ' ',
-  );
-const norm = (s) => s?.trim().toLowerCase();
-async function schedule(m, body) {
-  if (
-    !['Not Started', 'Scheduled', 'Ongoing', 'In Progress'].includes(
-      body.status,
-    )
-  )
-    fail(400, 'Use scoring to complete a match');
-  m.scheduledTime = body.scheduledTime || null;
-  m.courtNumber = body.courtNumber;
-  m.status = body.status;
-  if (!body.scheduledTime) return;
-  const time = Date.parse(body.scheduledTime),
-    duration = 30 * 60000;
-  if (!Number.isFinite(time)) fail(400, 'Invalid time');
-  const others = await Match.find({
-    tournamentId: m.tournamentId,
-    _id: { $ne: m._id },
-    scheduledTime: {
-      $gt: new Date(time - duration),
-      $lt: new Date(time + duration),
-    },
-  }).populate('teamA teamB');
-  const participants = (x) =>
-    [x.teamA, x.teamB]
-      .filter(Boolean)
-      .flatMap((t) => [String(t._id), ...t.players.map(norm).filter(Boolean)]);
-  const people = participants(m);
-  for (const x of others) {
-    const reason =
-      m.courtNumber && norm(x.courtNumber) === norm(m.courtNumber)
-        ? 'Court'
-        : participants(x).some((p) => people.includes(p))
-          ? 'Player'
-          : '';
-    if (reason)
-      fail(
-        409,
-        reason +
-          ' conflict at ' +
-          x.scheduledTime.toISOString() +
-          '. Choose another 30-minute slot.',
-      );
+
+// Helper to check if a user is authorized to edit scores (Admin or assigned Editor)
+const checkEditPermission = async (match, user) => {
+  // Admins are NOT automatically granted access to all matches; they must be the creator or an editor.
+
+  const tournament = await Tournament.findById(match.tournamentId);
+  if (!tournament) return false;
+
+  // Creator has access
+  if (tournament.creator.toString() === user._id.toString()) return true;
+
+  // Editor check
+  const editorAssignment = tournament.editors.find((e) => e.user.toString() === user._id.toString());
+  if (!editorAssignment) return false;
+
+  // Full Editor has access
+  if (editorAssignment.accessType === 'Full Editor') return true;
+
+  // Tournament Editor has access
+  if (editorAssignment.accessType === 'Tournament Editor') return true;
+
+  // Category Editor check: matches have category via tournament or group category
+  if (editorAssignment.accessType === 'Category Editor') {
+    return match.category === editorAssignment.assignedCategory;
   }
-}
-function operation(kind) {
-  return async (req, res) => {
-    try {
-      const output = await mongoose.connection.transaction(async () => {
-        const m = await Match.findById(req.params.id).populate('teamA teamB');
-        if (!m) fail(404, 'Match not found');
-        const t = await Tournament.findById(m.tournamentId);
-        const id = String(req.user._id);
-        if (
-          !t ||
-          !(
-            String(t.creator) === id ||
-            t.editors.some(
-              (e) =>
-                String(e.user) === id &&
-                (!e.expiryDate || e.expiryDate > new Date()) &&
-                (['Full Editor', 'Tournament Editor'].includes(e.accessType) ||
-                  (e.accessType === 'Category Editor' &&
-                    e.assignedCategory === m.category)),
-            )
-          )
-        )
-          fail(403, 'Access denied');
-        if (!m.teamA || !m.teamB) fail(400, 'Awaiting teams');
-        const body = req.body;
-        let score;
-        if (kind === 'score') {
-          try {
-            score = result(body.games, t, true);
-          } catch (e) {
-            fail(400, e.message);
-          }
-          if (
-            m.status === 'Completed' &&
-            JSON.stringify(result(m.games, t).played) ===
-              JSON.stringify(score.played)
-          )
-            return {
-              match: {
-                _id: m._id,
-                __v: m.__v,
-                winner: m.winner,
-                status: m.status,
-                games: m.games,
-              },
-            };
-        }
-        if (m.status === 'Completed' || body.__v !== m.__v)
-          fail(409, 'Result changed or locked. Reload before editing.');
-        // Serialise schedule checks, standings and advancement within this event.
-        await Tournament.updateOne(
-          { _id: t._id },
-          {
-            $inc: { revision: 1 },
-            $set: {
-              lastScoreId: ['point', 'undo'].includes(kind) ? m._id : null,
-            },
-          },
-        );
-        if (kind === 'schedule') await schedule(m, body);
-        if (kind === 'dispute') m.status = 'Disputed';
-        if (kind === 'point') {
-          let update;
-          try {
-            update = rally(m, t, body.side);
-          } catch (e) {
-            fail(400, e.message);
-          }
-          const old = m.toObject();
-          m.pointHistory.push({
-            snapshot: Object.fromEntries(fields.map((k) => [k, old[k]])),
-          });
-          m.set(update);
-        }
-        if (kind === 'undo') {
-          const h = m.pointHistory.pop();
-          if (!h) fail(400, 'Nothing to undo');
-          if (h.snapshot) {
-            for (const key of fields) m[key] = h.snapshot[key];
-          } else {
-            m.games = m.games.slice(0, h.gameIndex);
-            m.games.push({ scoreA: h.scoreA, scoreB: h.scoreB });
-            m.currentGameIndex = h.gameIndex;
-            for (const k of fields.slice(2, 8)) m[k] = h[k];
-          }
-        }
-        if (score) {
-          m.games = score.played;
-          m.currentGameIndex = score.index;
-          m.winner = m['team' + score.winner]._id;
-          m.status = 'Completed';
-        }
-        await m.save();
-        if (!score) {
-          const view = m.toObject();
-          delete view.pointHistory;
-          return view;
-        }
-        if (m.stage === 'Group') {
-          await updateGroupStandings(t._id, m.groupId);
-          if (
-            !(await Match.exists({
-              tournamentId: t._id,
-              category: m.category,
-              stage: 'Group',
-              status: { $ne: 'Completed' },
-            }))
-          )
-            await generateKnockoutBrackets(t, m.category);
-        } else await advanceKnockoutWinner(m);
-        return {
-          match: {
-            _id: m._id,
-            __v: m.__v,
-            winner: m.winner,
-            status: m.status,
-            games: m.games,
-          },
-        };
-      });
-      res.json(output);
-    } catch (e) {
-      res
-        .status(e.status || (e.name === 'VersionError' ? 409 : 503))
-        .json({
-          message: e.status
-            ? e.message
-            : 'Save or advancement failed. Reload and retry.',
-        });
+
+  return false;
+};
+
+/**
+ * Update match schedule, court assignment, and referee.
+ * @route PUT /api/matches/:id/details
+ */
+export const updateMatchDetails = async (req, res) => {
+  const { scheduledTime, courtNumber, status } = req.body;
+
+  try {
+    const match = await Match.findById(req.params.id);
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found' });
     }
-  };
-}
-export const submitMatchScore = operation('score'),
-  undoMatchPoint = operation('undo'),
-  saveMatchPoint = operation('point'),
-  disputeMatch = operation('dispute'),
-  updateMatchDetails = operation('schedule');
+
+    const isAuthorized = await checkEditPermission(match, req.user);
+    if (!isAuthorized) {
+      return res.status(403).json({ message: 'Not authorized to edit this match details' });
+    }
+
+    if (scheduledTime) match.scheduledTime = scheduledTime;
+    if (courtNumber) match.courtNumber = courtNumber;
+    if (status) match.status = status;
+
+    await match.save();
+    res.json(match);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Real-time Save Point (pushed previous state to pointHistory for undo)
+export const saveMatchPoint = async (req, res) => {
+  const { 
+    games, 
+    currentGameIndex, 
+    servingTeam, 
+    serverNumber,
+    currentServerName,
+    currentReceiverName,
+    serverSide,
+    receiverSide,
+    teamA_EvenPlayer,
+    teamA_OddPlayer,
+    teamB_EvenPlayer,
+    teamB_OddPlayer
+  } = req.body;
+
+  try {
+    const match = await Match.findById(req.params.id);
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found' });
+    }
+
+    const isAuthorized = await checkEditPermission(match, req.user);
+    if (!isAuthorized) {
+      return res.status(403).json({ message: 'Not authorized to update scores' });
+    }
+
+    // Capture previous state as history point
+    const activeGame = match.games[match.currentGameIndex] || { scoreA: 0, scoreB: 0 };
+    match.pointHistory.push({
+      scoreA: activeGame.scoreA,
+      scoreB: activeGame.scoreB,
+      servingTeam: match.servingTeam,
+      serverNumber: match.serverNumber,
+      gameIndex: match.currentGameIndex,
+      currentServerName: match.currentServerName,
+      currentReceiverName: match.currentReceiverName,
+      serverSide: match.serverSide,
+      receiverSide: match.receiverSide,
+    });
+
+    // Save current active state
+    match.games = games;
+    match.currentGameIndex = currentGameIndex;
+    match.servingTeam = servingTeam;
+    match.serverNumber = serverNumber;
+    
+    // Save doubles tracking state
+    if (currentServerName !== undefined) match.currentServerName = currentServerName;
+    if (currentReceiverName !== undefined) match.currentReceiverName = currentReceiverName;
+    if (serverSide !== undefined) match.serverSide = serverSide;
+    if (receiverSide !== undefined) match.receiverSide = receiverSide;
+    
+    // Save initial player assignments if provided
+    if (teamA_EvenPlayer !== undefined) match.teamA_EvenPlayer = teamA_EvenPlayer;
+    if (teamA_OddPlayer !== undefined) match.teamA_OddPlayer = teamA_OddPlayer;
+    if (teamB_EvenPlayer !== undefined) match.teamB_EvenPlayer = teamB_EvenPlayer;
+    if (teamB_OddPlayer !== undefined) match.teamB_OddPlayer = teamB_OddPlayer;
+
+    match.status = 'In Progress';
+
+    await match.save();
+    res.json(match);
+  } catch (error) {
+    if (error.name === 'VersionError') {
+      return res.status(409).json({ message: 'This match was updated by another editor. Please refresh the page.' });
+    }
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Undo Last Point
+export const undoMatchPoint = async (req, res) => {
+  try {
+    const match = await Match.findById(req.params.id);
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found' });
+    }
+
+    const isAuthorized = await checkEditPermission(match, req.user);
+    if (!isAuthorized) {
+      return res.status(403).json({ message: 'Not authorized to edit scores' });
+    }
+
+    if (match.pointHistory.length === 0) {
+      return res.status(400).json({ message: 'No points to undo' });
+    }
+
+    // Retrieve previous state
+    const prevPoint = match.pointHistory.pop();
+
+    // Revert games points
+    const updatedGames = [...match.games];
+    if (updatedGames[prevPoint.gameIndex]) {
+      updatedGames[prevPoint.gameIndex].scoreA = prevPoint.scoreA;
+      updatedGames[prevPoint.gameIndex].scoreB = prevPoint.scoreB;
+    }
+
+    match.games = updatedGames;
+    match.currentGameIndex = prevPoint.gameIndex;
+    match.servingTeam = prevPoint.servingTeam;
+    match.serverNumber = prevPoint.serverNumber;
+    
+    if (prevPoint.currentServerName !== undefined) match.currentServerName = prevPoint.currentServerName;
+    if (prevPoint.currentReceiverName !== undefined) match.currentReceiverName = prevPoint.currentReceiverName;
+    if (prevPoint.serverSide !== undefined) match.serverSide = prevPoint.serverSide;
+    if (prevPoint.receiverSide !== undefined) match.receiverSide = prevPoint.receiverSide;
+
+    await match.save();
+    res.json(match);
+  } catch (error) {
+    if (error.name === 'VersionError') {
+      return res.status(409).json({ message: 'This match was updated by another editor. Please refresh the page.' });
+    }
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Set dispute status (Admin review)
+export const disputeMatch = async (req, res) => {
+  try {
+    const match = await Match.findById(req.params.id);
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found' });
+    }
+
+    const isAuthorized = await checkEditPermission(match, req.user);
+    if (!isAuthorized) {
+      return res.status(403).json({ message: 'Not authorized to dispute this match' });
+    }
+
+    match.status = 'Disputed';
+    await match.save();
+    res.json(match);
+  } catch (error) {
+    if (error.name === 'VersionError') {
+      return res.status(409).json({ message: 'This match was updated by another editor. Please refresh the page.' });
+    }
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Submit Match Score & Finalize Complete
+export const submitMatchScore = async (req, res) => {
+  const { games } = req.body;
+
+  try {
+    const match = await Match.findById(req.params.id);
+    if (!match) {
+      return res.status(404).json({ message: 'Match not found' });
+    }
+
+    const isAuthorized = await checkEditPermission(match, req.user);
+    if (!isAuthorized) {
+      return res.status(403).json({ message: 'Not authorized to submit scores' });
+    }
+
+    const tournament = await Tournament.findById(match.tournamentId);
+    if (!tournament) {
+      return res.status(404).json({ message: 'Tournament not found' });
+    }
+
+    // Determine the winner
+    let winsA = 0;
+    let winsB = 0;
+
+    match.games = games.map((g) => ({
+      scoreA: Number(g.scoreA) || 0,
+      scoreB: Number(g.scoreB) || 0,
+    }));
+
+    match.games.forEach((game) => {
+      if (game.scoreA > game.scoreB) {
+        winsA++;
+      } else if (game.scoreB > game.scoreA) {
+        winsB++;
+      }
+    });
+
+    if (winsA > winsB) {
+      match.winner = match.teamA;
+    } else if (winsB > winsA) {
+      match.winner = match.teamB;
+    } else {
+      return res.status(400).json({ message: 'Match score results in a draw. Please resolve the tie before submitting.' });
+    }
+
+    match.status = 'Completed';
+    await match.save();
+
+    // Update standings and progressions
+    if (match.stage === 'Group' && match.groupId) {
+      await updateGroupStandings(match.tournamentId, match.groupId);
+      
+      const remainingGroupMatches = await Match.countDocuments({
+        tournamentId: match.tournamentId,
+        category: match.category,
+        stage: 'Group',
+        status: { $ne: 'Completed' },
+      });
+
+      if (remainingGroupMatches === 0) {
+        // Atomic status transition per category to prevent duplicate bracket generation
+        const updatedTournament = await Tournament.findOneAndUpdate(
+          {
+            _id: tournament._id,
+            categoryStatus: {
+              $elemMatch: {
+                category: match.category,
+                status: 'Group Stage'
+              }
+            }
+          },
+          {
+            $set: {
+              'categoryStatus.$[elem].status': 'Knockout Stage'
+            }
+          },
+          {
+            arrayFilters: [{ 'elem.category': match.category }],
+            new: true
+          }
+        );
+
+        if (updatedTournament) {
+          await generateKnockoutBrackets(updatedTournament, match.category);
+        }
+      }
+    } else {
+      await advanceKnockoutWinner(match);
+    }
+
+    res.json({ message: 'Score submitted successfully!', match });
+  } catch (error) {
+    if (error.name === 'VersionError') {
+      return res.status(409).json({ message: 'This match was updated by another editor. Please refresh the page.' });
+    }
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// Recalculates standings for a group
 async function updateGroupStandings(tournamentId, groupId) {
   const standings = await Standing.find({ tournamentId, groupId });
-  const matches = await Match.find({
-    tournamentId,
-    groupId,
-    stage: 'Group',
-    status: 'Completed',
-  });
+  const matches = await Match.find({ tournamentId, groupId, stage: 'Group', status: 'Completed' });
 
   for (let standing of standings) {
     let played = 0;
@@ -253,11 +365,33 @@ async function updateGroupStandings(tournamentId, groupId) {
   // Rank the standings inside this group using rules
   const updatedStandings = await Standing.find({ tournamentId, groupId });
 
-  rank(
-    updatedStandings,
-    matches,
-    (await Tournament.findById(tournamentId)).tieBreakerRules,
-  );
+  updatedStandings.sort((a, b) => {
+    // Priority 1: Points
+    if (b.points !== a.points) {
+      return b.points - a.points;
+    }
+
+    // Priority 2: Head-to-head result
+    const headToHeadMatch = matches.find((m) => {
+      const isA = m.teamA.toString() === a.teamId.toString() || m.teamB.toString() === a.teamId.toString();
+      const isB = m.teamA.toString() === b.teamId.toString() || m.teamB.toString() === b.teamId.toString();
+      return isA && isB;
+    });
+
+    if (headToHeadMatch && headToHeadMatch.winner) {
+      if (headToHeadMatch.winner.toString() === a.teamId.toString()) return -1;
+      if (headToHeadMatch.winner.toString() === b.teamId.toString()) return 1;
+    }
+
+    // Priority 3: Point differential
+    if (b.pointDifference !== a.pointDifference) {
+      return b.pointDifference - a.pointDifference;
+    }
+
+    // Priority 4: Points for
+    return b.pointsFor - a.pointsFor;
+  });
+
   for (let i = 0; i < updatedStandings.length; i++) {
     updatedStandings[i].rank = i + 1;
     await updatedStandings[i].save();
@@ -288,7 +422,7 @@ const getKnockoutRounds = (Q) => {
   if (Q >= 8) rounds.push({ stage: 'Quarterfinal', matches: 4 });
   if (Q >= 4) rounds.push({ stage: 'Semifinal', matches: 2 });
   if (Q >= 2) rounds.push({ stage: 'Final', matches: 1 });
-
+  
   let currentOffset = 0;
   for (let i = 0; i < rounds.length; i++) {
     rounds[i].offset = currentOffset;
@@ -302,24 +436,16 @@ async function generateKnockoutBrackets(tournament, category = 'Default') {
   const tournamentId = tournament._id;
 
   // Clear existing knockout matches for this category
-  if (await Match.exists({ tournamentId, category, stage: { $ne: 'Group' } }))
-    throw Error('Bracket already exists. Review results.');
+  await Match.deleteMany({ tournamentId, category, stage: { $ne: 'Group' } });
 
   const groups = await Group.find({ tournamentId, category });
   const qualifiedTeams = [];
 
-  const catConfig = tournament.categorySettings.find(
-    (c) => c.category === category,
-  );
-  const topQualifiersPerGroup = catConfig
-    ? catConfig.topQualifiersPerGroup
-    : tournament.topQualifiersPerGroup;
+  const catConfig = tournament.categorySettings.find(c => c.category === category);
+  const topQualifiersPerGroup = catConfig ? catConfig.topQualifiersPerGroup : tournament.topQualifiersPerGroup;
 
   for (let group of groups) {
-    const groupStandings = await Standing.find({
-      tournamentId,
-      groupId: group._id,
-    })
+    const groupStandings = await Standing.find({ tournamentId, groupId: group._id })
       .sort({ rank: 1 })
       .limit(topQualifiersPerGroup);
 
@@ -331,22 +457,46 @@ async function generateKnockoutBrackets(tournament, category = 'Default') {
   const Q = qualifiedTeams.length;
   const rounds = getKnockoutRounds(Q);
 
-  if (![2, 4, 8, 16, 32, 64].includes(Q)) throw Error('Invalid qualifiers');
+  if (rounds.length === 0) {
+    // Complete category status
+    await Tournament.updateOne(
+      {
+        _id: tournamentId,
+        'categoryStatus.category': category
+      },
+      {
+        $set: {
+          'categoryStatus.$.status': 'Completed'
+        }
+      }
+    );
+
+    // Check if all categories are completed
+    const updatedTournament = await Tournament.findById(tournamentId);
+    const allCompleted = updatedTournament.categoryStatus.every(cs => cs.status === 'Completed');
+    if (allCompleted) {
+      updatedTournament.status = 'Completed';
+      await updatedTournament.save();
+    }
+    return;
+  }
+
+  // Update category status and main status
   await Tournament.updateOne(
     {
       _id: tournamentId,
-      'categoryStatus.category': category,
+      'categoryStatus.category': category
     },
     {
       $set: {
         'categoryStatus.$.status': 'Knockout Stage',
-        status: 'Knockout Stage',
-      },
-    },
+        status: 'Knockout Stage'
+      }
+    }
   );
 
   const seeding = getSeedingOrder(Q);
-
+  
   // Create matches for the first round with initial seeded teams
   const round0 = rounds[0];
   for (let i = 0; i < round0.matches; i++) {
@@ -399,37 +549,31 @@ async function advanceKnockoutWinner(match) {
     if (!tournament) return;
 
     const groups = await Group.find({ tournamentId, category });
-    const catConfig = tournament.categorySettings.find(
-      (c) => c.category === category,
-    );
-    const topQualifiersPerGroup = catConfig
-      ? catConfig.topQualifiersPerGroup
-      : tournament.topQualifiersPerGroup;
+    const catConfig = tournament.categorySettings.find(c => c.category === category);
+    const topQualifiersPerGroup = catConfig ? catConfig.topQualifiersPerGroup : tournament.topQualifiersPerGroup;
     const Q = groups.length * topQualifiersPerGroup;
-
+    
     const rounds = getKnockoutRounds(Q);
-    const currentRoundIndex = rounds.findIndex((r) => r.stage === stage);
-    if (currentRoundIndex === -1) throw Error('Invalid stage');
+    const currentRoundIndex = rounds.findIndex(r => r.stage === stage);
+    if (currentRoundIndex === -1) return;
 
     if (stage === 'Final') {
       // Complete category status
       await Tournament.updateOne(
         {
           _id: tournamentId,
-          'categoryStatus.category': category,
+          'categoryStatus.category': category
         },
         {
           $set: {
-            'categoryStatus.$.status': 'Completed',
-          },
-        },
+            'categoryStatus.$.status': 'Completed'
+          }
+        }
       );
 
       // Check if all categories are completed
       const updatedTournament = await Tournament.findById(tournamentId);
-      const allCompleted = updatedTournament.categoryStatus.every(
-        (cs) => cs.status === 'Completed',
-      );
+      const allCompleted = updatedTournament.categoryStatus.every(cs => cs.status === 'Completed');
       if (allCompleted) {
         updatedTournament.status = 'Completed';
         await updatedTournament.save();
@@ -443,19 +587,22 @@ async function advanceKnockoutWinner(match) {
     const relativeIndex = matchIndex - currentRound.offset;
     const targetMatchIndex = nextRound.offset + Math.floor(relativeIndex / 2);
 
-    const targetMatch = await Match.findOne({
-      tournamentId,
-      category,
-      stage: nextRound.stage,
-      matchIndex: targetMatchIndex,
+    const targetMatch = await Match.findOne({ 
+      tournamentId, 
+      category, 
+      stage: nextRound.stage, 
+      matchIndex: targetMatchIndex 
     });
 
-    const key = relativeIndex % 2 ? 'teamB' : 'teamA';
-    if (!targetMatch || targetMatch[key] || targetMatch.status === 'Completed')
-      throw Error('Destination unavailable. Review bracket.');
-    targetMatch[key] = winner;
-    await targetMatch.save();
+    if (targetMatch) {
+      if (relativeIndex % 2 === 0) {
+        targetMatch.teamA = winner;
+      } else {
+        targetMatch.teamB = winner;
+      }
+      await targetMatch.save();
+    }
   } catch (error) {
-    throw error;
+    console.error('Error advancing knockout winner:', error);
   }
 }

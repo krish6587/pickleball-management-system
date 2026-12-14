@@ -1,6 +1,7 @@
 /**
  * Interactive tournament knockout bracket visualization.
  */
+import React from 'react';
 import { Trophy, HelpCircle } from 'lucide-react';
 
 const BracketView = ({ matches }) => {
@@ -11,6 +12,13 @@ const BracketView = ({ matches }) => {
   const qfMatches = matches.filter(m => m.stage === 'Quarterfinal').sort((a, b) => a.matchIndex - b.matchIndex);
   const sfMatches = matches.filter(m => m.stage === 'Semifinal').sort((a, b) => a.matchIndex - b.matchIndex);
   const finalMatch = matches.find(m => m.stage === 'Final');
+
+  const getWinnerName = (match) => {
+    if (match && match.status === 'Completed' && match.winner) {
+      return match.winner.name;
+    }
+    return null;
+  };
 
   const getTeamDisplay = (team, category) => {
     if (!team) return { title: 'TBD', subtitle: null };
@@ -60,7 +68,7 @@ const BracketView = ({ matches }) => {
     );
   };
 
-  const renderBracketMatch = (match) => {
+  const renderBracketMatch = (match, label) => {
     if (!match) {
       return (
         <div style={styles.matchNode}>

@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
-import { useAuth } from '../context/session';
+import { useAuth } from '../context/AuthContext';
 import { ShieldCheck, Loader2, ArrowLeft } from 'lucide-react';
 
 const Verify = () => {
@@ -8,11 +8,25 @@ const Verify = () => {
   const navigate = useNavigate();
   const { verifyOtp, API_URL } = useAuth();
 
-  const {email='',mobileNumber='',otpCode:simulatedOtp='',emailVerificationToken:simulatedEmailToken=''}=location.state||{}
- const [otpCode,setOtpCode]=useState('')
- const [error, setError] = useState('');
+  const [email, setEmail] = useState('');
+  const [mobileNumber, setMobileNumber] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [simulatedOtp, setSimulatedOtp] = useState('');
+  const [simulatedEmailToken, setSimulatedEmailToken] = useState('');
+
+  const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    // Read route state passed from registration or login redirect
+    if (location.state) {
+      if (location.state.email) setEmail(location.state.email);
+      if (location.state.mobileNumber) setMobileNumber(location.state.mobileNumber);
+      if (location.state.otpCode) setSimulatedOtp(location.state.otpCode);
+      if (location.state.emailVerificationToken) setSimulatedEmailToken(location.state.emailVerificationToken);
+    }
+  }, [location]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

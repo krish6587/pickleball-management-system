@@ -1,10 +1,10 @@
 /**
  * User login page with role-based redirection to dashboard.
  */
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { useAuth } from '../context/session';
-import { Trophy, Mail, Lock, Loader2, Eye, EyeOff,  ArrowLeft } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { Trophy, Mail, Lock, Loader2, Eye, EyeOff, Phone, HelpCircle, ArrowLeft } from 'lucide-react';
 
 const Login = () => {
   const navigate = useNavigate();
@@ -16,12 +16,13 @@ const Login = () => {
   // Input fields
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [mobileNumber, setMobileNumber] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
   // Simulation/state backups
-  const [, setSimulatedOtp] = useState('');
+  const [simulatedOtp, setSimulatedOtp] = useState('');
   const [adminEmail2fa, setAdminEmail2fa] = useState('');
   const [otpSent, setOtpSent] = useState(false);
 

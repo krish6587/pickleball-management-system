@@ -1,9 +1,9 @@
 /**
  * Registration page component with validation and OTP code verification.
  */
-import { useState } from 'react';
+import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { useAuth } from '../context/session';
+import { useAuth } from '../context/AuthContext';
 import { Trophy, Mail, Lock, User, Loader2, Phone, Eye, EyeOff } from 'lucide-react';
 
 const Register = () => {
@@ -26,7 +26,7 @@ const Register = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState('');
-  const [, setSimulatedOtp] = useState('');
+  const [simulatedOtp, setSimulatedOtp] = useState('');
 
   // Password strength check
   const checkPasswordStrength = (pass) => {
@@ -326,7 +326,7 @@ const Register = () => {
             <div className="input-group" style={{ marginBottom: '2rem' }}>
               <label className="input-label">Select Role</label>
               <div style={styles.roleSelectionGrid}>
-                {['Player','Editor', 'Admin'].map((r) => (
+                {['Editor', 'Admin'].map((r) => (
                   <button
                     key={r}
                     type="button"

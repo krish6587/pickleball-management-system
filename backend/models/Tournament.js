@@ -24,18 +24,6 @@ const editorAssignmentSchema = new mongoose.Schema({
  */
 const tournamentSchema = new mongoose.Schema(
   {
-    lastScoreId: mongoose.Schema.Types.ObjectId,
-    revision: { type: Number, default: 0 },
-    openCategories: [String],
-    entries: [
-      {
-        category: String,
-        user: mongoose.Schema.Types.ObjectId,
-        name: String,
-        players: [String],
-        status: String,
-      },
-    ],
     name: {
       type: String,
       required: true,
@@ -77,13 +65,7 @@ const tournamentSchema = new mongoose.Schema(
     // Category Configuration
     categories: {
       type: [String],
-      default: [
-        "Men's Singles",
-        "Men's Doubles",
-        "Women's Singles",
-        "Women's Doubles",
-        'Mixed Doubles',
-      ],
+      default: ["Men's Singles", "Men's Doubles", "Women's Singles", "Women's Doubles", "Mixed Doubles"],
     },
     categorySettings: [
       {
@@ -91,7 +73,7 @@ const tournamentSchema = new mongoose.Schema(
         numGroups: Number,
         teamsPerGroup: Number,
         topQualifiersPerGroup: Number,
-      },
+      }
     ],
     // Rules & Scoring Settings
     winningPoints: {
@@ -144,12 +126,12 @@ const tournamentSchema = new mongoose.Schema(
           enum: ['Setup', 'Group Stage', 'Knockout Stage', 'Completed'],
           default: 'Setup',
         },
-      },
+      }
     ],
   },
   {
     timestamps: true,
-  },
+  }
 );
 
 const Tournament = mongoose.model('Tournament', tournamentSchema);

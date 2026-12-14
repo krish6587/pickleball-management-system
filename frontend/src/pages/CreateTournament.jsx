@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/session';
-import { Trophy,  ArrowRight, ArrowLeft, Loader2, Plus, Trash2 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { Trophy, HelpCircle, ArrowRight, ArrowLeft, Loader2, Plus, Trash2 } from 'lucide-react';
 
 const CreateTournament = () => {
   const { token, API_URL } = useAuth();
@@ -53,8 +53,8 @@ const CreateTournament = () => {
   const [rallyScoring, setRallyScoring] = useState(false);
   const [tieBreakerRules, setTieBreakerRules] = useState('Head-to-head');
 
-  const [previous,setPrevious]=useState(null)
-  if(previous!==categories){setPrevious(categories);setCategorySettings(prev => {
+  useEffect(() => {
+    setCategorySettings(prev => {
       const newSettings = { ...prev };
       let changed = false;
       categories.forEach(cat => {
@@ -79,7 +79,7 @@ const CreateTournament = () => {
       });
       return changed ? newSettings : prev;
     });
-  }
+  }, [categories]);
 
   const addCustomCategory = () => {
     if (customCategory.trim() && !baseCategories.includes(customCategory.trim())) {
@@ -319,8 +319,8 @@ const CreateTournament = () => {
                   className="text-input"
                 >
                   <option value="Pickleball Standard">Pickleball Standard Rules</option>
-                  <option disabled value="USAPA Official">USAPA certification unavailable</option>
-                  <option disabled value="Custom Modified">Custom rules beyond scoring unavailable</option>
+                  <option value="USAPA Official">USAPA Official Ruleset</option>
+                  <option value="Custom Modified">Custom Modified</option>
                 </select>
               </div>
             </div>
@@ -398,7 +398,7 @@ const CreateTournament = () => {
           {/* STEP 3: Groups Setup */}
           {activeStep === 3 && (
             <div style={styles.stepContent}>
-              {categories.map((cat) => {
+              {categories.map((cat, catIdx) => {
                 const settings = categorySettings[cat] || {};
                 return (
                   <div key={cat} style={{ marginBottom: '2rem', padding: '1rem', border: '1px solid var(--border-color)', borderRadius: '8px', backgroundColor: 'var(--bg-tertiary)' }}>
@@ -473,7 +473,7 @@ const CreateTournament = () => {
                   <input
                     type="number"
                     required
-                    min="1" value={winningPoints}
+                    value={winningPoints}
                     onChange={(e) => setWinningPoints(Number(e.target.value))}
                     className="text-input"
                   />
@@ -483,7 +483,7 @@ const CreateTournament = () => {
                   <input
                     type="number"
                     required
-                    min="1" value={minimumLead}
+                    value={minimumLead}
                     onChange={(e) => setMinimumLead(Number(e.target.value))}
                     className="text-input"
                   />
@@ -561,9 +561,7 @@ const CreateTournament = () => {
                     return;
                   }
                   setError('');
- if(activeStep===2&&!categories.length)return setError('Select a category')
- if(activeStep===3&&Object.values(categorySettings).some(x=>![x.numGroups,x.topQualifiersPerGroup,x.teamsPerGroup].every(Number.isInteger)||x.topQualifiersPerGroup>x.teamsPerGroup||![2,4,8,16,32,64].includes(x.numGroups*x.topQualifiersPerGroup)))return setError('Use whole group sizes. Qualifiers must fit each group and total 2, 4, 8, 16, 32 or 64 per category.')
- setActiveStep(activeStep+1);
+                  setActiveStep(activeStep + 1);
                 }}
                 className="neon-btn"
                 style={{ color: '#052e16' }}

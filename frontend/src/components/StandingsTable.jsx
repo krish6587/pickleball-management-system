@@ -1,6 +1,7 @@
 /**
  * Group stage standings table displaying sets won/lost and points ratio.
  */
+import React from 'react';
 import { Award } from 'lucide-react';
 
 const StandingsTable = ({ standings, groupName, category }) => {

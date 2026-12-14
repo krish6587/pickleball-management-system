@@ -1,7 +1,7 @@
 /**
  * Filterable match listing with real-time score indicators.
  */
-import {Link} from 'react-router-dom'
+import React from 'react';
 import { Calendar, MapPin, Play, Edit3, Award } from 'lucide-react';
 
 const MatchList = ({ matches, canEdit, onOpenScoreModal, onOpenEditModal }) => {
@@ -123,7 +123,7 @@ const MatchList = ({ matches, canEdit, onOpenScoreModal, onOpenEditModal }) => {
             </div>
 
             {/* Scores section for Best of 3 */}
-            {match.games && match.games.length > 0 && (
+            {isCompleted && match.games && match.games.length > 0 && (
               <div style={styles.scoresContainer}>
                 <span style={styles.scoresLabel}>Games:</span>
                 <div style={styles.gamesList}>
@@ -131,7 +131,7 @@ const MatchList = ({ matches, canEdit, onOpenScoreModal, onOpenEditModal }) => {
                     const highlightA = game.scoreA > game.scoreB;
                     const highlightB = game.scoreB > game.scoreA;
                     // Skip printing empty games if the match was won in 2 straight games
-                    if (game.scoreA === 0 && game.scoreB === 0) return null;
+                    if (index === 2 && game.scoreA === 0 && game.scoreB === 0) return null;
                     
                     return (
                       <span key={index} style={styles.gameScore}>
@@ -146,7 +146,7 @@ const MatchList = ({ matches, canEdit, onOpenScoreModal, onOpenEditModal }) => {
             )}
 
             {/* Actions */}
-            <Link to={"/matches/"+match._id}>Scoreboard & QR ↗</Link>{canEdit && !isCompleted && (
+            {canEdit && (
               <div style={styles.actions}>
                 <button
                   onClick={() => onOpenEditModal(match)}

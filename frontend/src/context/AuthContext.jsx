@@ -1,7 +1,6 @@
-import {AuthContext} from './session'
-import { useState, useEffect,useCallback } from 'react';
+import React, { createContext, useState, useEffect, useContext } from 'react';
 
-
+const AuthContext = createContext();
 
 /**
  * AuthContext provider supplying user authentication state and token helpers.
@@ -13,8 +12,7 @@ export const AuthProvider = ({ children }) => {
 
   const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
-  const logout=useCallback(()=>{localStorage.removeItem('token');setToken('');setUser(null)},[])
- useEffect(() => {
+  useEffect(() => {
     const fetchMe = async () => {
       if (!token) {
         setLoading(false);
@@ -39,7 +37,7 @@ export const AuthProvider = ({ children }) => {
       }
     };
     fetchMe();
-  }, [token,logout,API_URL]);
+  }, [token]);
 
   // Session management: 30 minutes inactive logout
   useEffect(() => {
@@ -64,7 +62,7 @@ export const AuthProvider = ({ children }) => {
         events.forEach((event) => window.removeEventListener(event, resetTimer));
       };
     }
-  }, [user,logout]);
+  }, [user]);
 
   // Step 1: Send OTP to Email
   const sendOtpEmail = async (email) => {
@@ -185,7 +183,11 @@ export const AuthProvider = ({ children }) => {
     return data;
   };
 
-
+  const logout = () => {
+    localStorage.removeItem('token');
+    setToken('');
+    setUser(null);
+  };
 
 
 
@@ -212,3 +214,5 @@ export const AuthProvider = ({ children }) => {
     </AuthContext.Provider>
   );
 };
+
+export const useAuth = () => useContext(AuthContext);

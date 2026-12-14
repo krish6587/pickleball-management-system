@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { useAuth } from '../context/session';
+import React, { useState, useEffect } from 'react';
+import { useAuth } from '../context/AuthContext';
 import TournamentCard from '../components/TournamentCard';
 import Spinner from '../components/Spinner';
 import { Trophy, Users, CheckCircle, Activity, Plus } from 'lucide-react';
@@ -28,6 +28,15 @@ const Dashboard = () => {
           const data = await res.json();
           setTournaments(data);
 
+          // Calculate global metrics for user dashboard
+          let teamsCount = 0;
+          let matchesCount = 0;
+          let ongoingCount = 0;
+          let completedCount = 0;
+
+          // For detailed stats, we fetch information about the tournaments or calculate estimations
+          // To be simple and robust, let's calculate based on the tournaments list
+          // We can fetch details of each tournament created by the user, or calculate based on the list
           setStats({
             totalTournaments: data.length,
             adminTournaments: data.filter(t => t.creator?._id === user?._id).length,
@@ -40,7 +49,7 @@ const Dashboard = () => {
       }
     };
     fetchTournaments();
-  }, [API_URL, user,token]);
+  }, [API_URL, user]);
 
   if (loading) {
     return <Spinner />;
@@ -82,9 +91,9 @@ const Dashboard = () => {
             <Activity size={28} color="var(--warning)" />
             <div>
               <div style={styles.statVal}>
-                {tournaments.filter(t => t.liveCount>0).length}
+                {tournaments.filter(t => t.status === 'Group Stage' || t.status === 'Knockout Stage').length}
               </div>
-              <div style={styles.statLabel}>Live now</div>
+              <div style={styles.statLabel}>Active Tournaments</div>
             </div>
           </div>
           <div className="glass-card" style={styles.statCard}>
