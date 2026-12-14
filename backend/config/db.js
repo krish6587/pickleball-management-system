@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import { MongoMemoryReplSet } from 'mongodb-memory-server';
 
 let mongod = null;
 
@@ -24,9 +24,8 @@ const connectDB = async (retries = 3) => {
         console.warn('⚠️  WARNING: Using In-Memory MongoDB. Data will be lost on restart!');
         console.warn('⚠️  Set MONGODB_URI in .env for persistent data.');
         try {
-          mongod = await MongoMemoryServer.create();
+          mongod = await MongoMemoryReplSet.create({replSet:{count:1}});
           dbUrl = mongod.getUri();
-          console.log(`In-Memory MongoDB Server started at: ${dbUrl}`);
         } catch (err) {
           console.log('Failed to start In-Memory MongoDB server, trying local fallback:', err.message);
         }
@@ -54,4 +53,3 @@ const connectDB = async (retries = 3) => {
 };
 
 export default connectDB;
-

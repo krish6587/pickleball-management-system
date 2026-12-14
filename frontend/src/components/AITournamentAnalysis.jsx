@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { useAuth } from '../context/AuthContext';
+import { useState, useEffect,useCallback } from 'react';
+import { useAuth } from '../context/session';
 import { Sparkles, Brain, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
 
 const parseMarkdown = (text) => {
@@ -70,7 +70,7 @@ export default function AITournamentAnalysis({ tournamentId }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const fetchAnalysis = async (isRefresh = false) => {
+  const fetchAnalysis = useCallback(async (isRefresh = false) => {
     setLoading(true);
     setError('');
     if (!isRefresh) setAnalysis('');
@@ -112,13 +112,11 @@ Response ko beautifully sections, subheadings and bullet points me structured ra
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    if (tournamentId) {
-      fetchAnalysis();
-    }
-  }, [tournamentId]);
+  },[API_URL,token,tournamentId])
+ useEffect(()=>{
+ const timer=setTimeout(()=>{if(tournamentId)fetchAnalysis()},0)
+ return ()=>clearTimeout(timer)
+ },[fetchAnalysis,tournamentId])
 
   return (
     <div className="glass-card animate-fade-in" style={styles.container}>

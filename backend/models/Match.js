@@ -14,11 +14,12 @@ const gameSchema = new mongoose.Schema({
 });
 
 const pointLogSchema = new mongoose.Schema({
+  snapshot: mongoose.Schema.Types.Mixed,
   scoreA: Number,
   scoreB: Number,
-  servingTeam: String,  // 'A' or 'B'
+  servingTeam: String, // 'A' or 'B'
   serverNumber: Number, // 1 or 2
-  gameIndex: Number,    // Which set/game (0-indexed)
+  gameIndex: Number, // Which set/game (0-indexed)
   timestamp: {
     type: Date,
     default: Date.now,
@@ -49,7 +50,15 @@ const matchSchema = new mongoose.Schema(
     },
     stage: {
       type: String,
-      enum: ['Group', 'Round of 64', 'Round of 32', 'Round of 16', 'Quarterfinal', 'Semifinal', 'Final'],
+      enum: [
+        'Group',
+        'Round of 64',
+        'Round of 32',
+        'Round of 16',
+        'Quarterfinal',
+        'Semifinal',
+        'Final',
+      ],
       default: 'Group',
     },
     matchIndex: {
@@ -67,7 +76,14 @@ const matchSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['Not Started', 'In Progress', 'Completed', 'Disputed', 'Scheduled', 'Ongoing'],
+      enum: [
+        'Not Started',
+        'In Progress',
+        'Completed',
+        'Disputed',
+        'Scheduled',
+        'Ongoing',
+      ],
       default: 'Not Started',
     },
     scheduledTime: {
@@ -79,6 +95,8 @@ const matchSchema = new mongoose.Schema(
     },
     games: [gameSchema],
     // Live Server Info
+    evenA: Number,
+    evenB: Number,
     currentGameIndex: {
       type: Number,
       default: 0,
@@ -111,7 +129,7 @@ const matchSchema = new mongoose.Schema(
   {
     timestamps: true,
     optimisticConcurrency: true,
-  }
+  },
 );
 
 matchSchema.index({ tournamentId: 1, category: 1, stage: 1 });

@@ -1,30 +1,21 @@
 /**
  * Modal editor for adjusting match time, court, and referee assignments.
  */
-import React, { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { X, Calendar, MapPin, Loader2 } from 'lucide-react';
 
 const MatchEditModal = ({ match, onClose, onSubmit }) => {
-  const [scheduledTime, setScheduledTime] = useState('');
-  const [courtNumber, setCourtNumber] = useState('');
-  const [status, setStatus] = useState('Scheduled');
+  const [scheduledTime, setScheduledTime] = useState(() => {
+    if (!match.scheduledTime) return '';
+    const d = new Date(match.scheduledTime);
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 16);
+  });
+  const [courtNumber, setCourtNumber] = useState(match.courtNumber || '');
+  const [status, setStatus] = useState(match.status || 'Scheduled');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (match) {
-      if (match.scheduledTime) {
-        // Convert to YYYY-MM-DDThh:mm for datetime-local input
-        const d = new Date(match.scheduledTime);
-        const formatted = d.toISOString().slice(0, 16);
-        setScheduledTime(formatted);
-      } else {
-        setScheduledTime('');
-      }
-      setCourtNumber(match.courtNumber || '');
-      setStatus(match.status || 'Scheduled');
-    }
-  }, [match]);
 
   if (!match) return null;
 
@@ -35,8 +26,11 @@ const MatchEditModal = ({ match, onClose, onSubmit }) => {
 
     try {
       await onSubmit(match._id, {
-        scheduledTime: scheduledTime ? new Date(scheduledTime).toISOString() : null,
+        scheduledTime: scheduledTime
+          ? new Date(scheduledTime).toISOString()
+          : null,
         courtNumber,
+        __v: match.__v,
         status,
       });
       onClose();
@@ -49,22 +43,34 @@ const MatchEditModal = ({ match, onClose, onSubmit }) => {
 
   return (
     <div style={styles.backdrop}>
-      <div className="glass-card animate-fade-in" style={styles.modal}>
+      <div
+        className="glass-card animate-fade-in"
+        style={{ ...styles.modal, maxHeight: '90dvh', overflowY: 'auto' }}
+      >
         <div style={styles.header}>
           <h3 style={styles.title}>Edit Match Details</h3>
-          <button onClick={onClose} style={styles.closeBtn}>
+          <button aria-label="Close" onClick={onClose} style={styles.closeBtn}>
             <X size={20} />
           </button>
         </div>
 
-        {error && <div className="badge badge-danger" style={styles.error}>{error}</div>}
+        {error && (
+          <div className="badge badge-danger" style={styles.error}>
+            {error}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} style={styles.form}>
           <div className="input-group">
-            <label className="input-label">Scheduled Time</label>
+            <label className="input-label">Local start · 30 min</label>
             <div style={styles.inputContainer}>
-              <Calendar size={18} color="var(--text-muted)" style={styles.icon} />
+              <Calendar
+                size={18}
+                color="var(--text-muted)"
+                style={styles.icon}
+              />
               <input
+                aria-label="Local start"
                 type="datetime-local"
                 value={scheduledTime}
                 onChange={(e) => setScheduledTime(e.target.value)}
@@ -80,6 +86,7 @@ const MatchEditModal = ({ match, onClose, onSubmit }) => {
               <MapPin size={18} color="var(--text-muted)" style={styles.icon} />
               <input
                 type="text"
+                aria-label="Court"
                 value={courtNumber}
                 onChange={(e) => setCourtNumber(e.target.value)}
                 placeholder="e.g. Court 3"
@@ -92,6 +99,7 @@ const MatchEditModal = ({ match, onClose, onSubmit }) => {
           <div className="input-group">
             <label className="input-label">Match Status</label>
             <select
+              aria-label="Status"
               value={status}
               onChange={(e) => setStatus(e.target.value)}
               className="text-input"
@@ -99,15 +107,26 @@ const MatchEditModal = ({ match, onClose, onSubmit }) => {
             >
               <option value="Scheduled">Scheduled</option>
               <option value="Ongoing">Ongoing</option>
-              <option value="Completed">Completed</option>
+              <option value="Not Started">Not started</option>
+              <option value="In Progress">In progress</option>
             </select>
           </div>
 
           <div style={styles.actions}>
-            <button type="button" onClick={onClose} className="secondary-btn" disabled={loading}>
+            <button
+              type="button"
+              onClick={onClose}
+              className="secondary-btn"
+              disabled={loading}
+            >
               Cancel
             </button>
-            <button type="submit" className="neon-btn" style={{ color: '#052e16' }} disabled={loading}>
+            <button
+              type="submit"
+              className="neon-btn"
+              style={{ color: '#052e16' }}
+              disabled={loading}
+            >
               {loading ? (
                 <>
                   <Loader2 size={16} className="animate-spin" />

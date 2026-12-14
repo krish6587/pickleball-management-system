@@ -5,6 +5,8 @@
   "main": "server.js",
   "type": "module",
   "scripts": {
+    "test": "node --test",
+    "test:ui": "node ui-check.cjs",
     "start": "node server.js",
     "dev": "nodemon server.js"
   },
@@ -22,6 +24,7 @@
     "nodemailer": "^9.0.1"
   },
   "devDependencies": {
-    "nodemon": "^3.1.2"
+    "nodemon": "^3.1.2",
+    "playwright-core": "^1.66.0"
   }
 }

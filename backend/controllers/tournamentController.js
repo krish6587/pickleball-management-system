@@ -49,13 +49,31 @@ export const createTournament = async (req, res) => {
     if (adminEmail) {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       if (!emailRegex.test(adminEmail)) {
-        return res.status(400).json({ message: 'Please provide a valid admin email address.' });
+        return res
+          .status(400)
+          .json({ message: 'Please provide a valid admin email address.' });
       }
     }
 
-    const resolvedCategories = categories || ["Men's Singles", "Men's Doubles", "Women's Singles", "Women's Doubles", "Mixed Doubles"];
-    const categoryStatus = resolvedCategories.map(cat => ({ category: cat, status: 'Setup' }));
+    const resolvedCategories = categories || [
+      "Men's Singles",
+      "Men's Doubles",
+      "Women's Singles",
+      "Women's Doubles",
+      'Mixed Doubles',
+    ];
+    const categoryStatus = resolvedCategories.map((cat) => ({
+      category: cat,
+      status: 'Setup',
+    }));
 
+    if (
+      ![1, 3, 5].includes(Number(numberOfSets ?? 3)) ||
+      ![winningPoints ?? 11, minimumLead ?? 2].every(
+        (n) => Number.isSafeInteger(Number(n)) && n > 0,
+      )
+    )
+      return res.status(400).json({ message: 'Invalid scoring format' });
     const tournament = await Tournament.create({
       name,
       location: location || 'Main Court',
@@ -96,13 +114,23 @@ export const getTournaments = async (req, res) => {
     if (req.user && req.user.role === 'Admin') {
       // Admins only see their own created tournaments or those assigned to them as an editor
       filter = {
-        $or: [
-          { creator: req.user._id },
-          { 'editors.user': req.user._id }
-        ]
+        $or: [{ creator: req.user._id }, { 'editors.user': req.user._id }],
       };
     }
-    const tournaments = await Tournament.find(filter).populate('creator', 'username email');
+
+    const tournaments = await Tournament.find(filter)
+      .select(
+        '-lastScoreId -adminPhone -adminEmail -contactPerson -entries -editors',
+      )
+      .populate('creator', 'username')
+      .lean();
+    const counts = await Match.aggregate([
+      { $match: { status: { $in: ['Ongoing', 'In Progress'] } } },
+      { $group: { _id: '$tournamentId', count: { $sum: 1 } } },
+    ]);
+    const live = new Map(counts.map((x) => [String(x._id), x.count]));
+    for (const t of tournaments) t.liveCount = live.get(String(t._id)) || 0;
+
     res.json(tournaments);
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -118,23 +146,50 @@ export const getTournamentById = async (req, res) => {
     const tournament = await Tournament.findById(req.params.id)
       .populate('creator', 'username email')
       .populate('editors.user', 'username email mobileNumber role');
-      
+
     if (!tournament) {
       return res.status(404).json({ message: 'Tournament not found' });
     }
 
-    // Access Control: If user is an Admin, they can only view their own or assigned tournaments
-    if (req.user && req.user.role === 'Admin') {
-      const isCreator = tournament.creator._id.toString() === req.user._id.toString();
-      const isEditor = tournament.editors.some(e => e.user._id.toString() === req.user._id.toString());
-      if (!isCreator && !isEditor) {
-        return res.status(403).json({ message: 'Access Denied' });
-      }
+    const owner =
+      req.user && String(tournament.creator?._id) === String(req.user._id);
+    const view = tournament.toObject();
+    delete view.lastScoreId;
+    view.entries = req.user
+      ? view.entries.filter(
+          (x) => owner || String(x.user) === String(req.user._id),
+        )
+      : [];
+    if (!owner) {
+      const e =
+        req.user &&
+        view.editors.find(
+          (x) =>
+            String(x.user?._id) === String(req.user._id) &&
+            (!x.expiryDate || x.expiryDate > new Date()),
+        );
+      if (e)
+        view.permission = {
+          accessType: e.accessType,
+          assignedCategory: e.assignedCategory,
+          expiryDate: e.expiryDate,
+        };
+      for (const key of [
+        'adminPhone',
+        'adminEmail',
+        'contactPerson',
+        'editors',
+      ])
+        delete view[key];
+      if (view.creator) delete view.creator.email;
+      if (!req.user) delete view.entries;
     }
-
-    const groups = await Group.find({ tournamentId: tournament._id }).populate('teams');
+    const groups = await Group.find({ tournamentId: tournament._id }).populate(
+      'teams',
+    );
     const teams = await Team.find({ tournamentId: tournament._id });
     const matches = await Match.find({ tournamentId: tournament._id })
+      .select('-pointHistory')
       .populate('teamA')
       .populate('teamB')
       .populate('winner')
@@ -144,7 +199,7 @@ export const getTournamentById = async (req, res) => {
       .sort({ groupId: 1, rank: 1 });
 
     res.json({
-      tournament,
+      tournament: view,
       groups,
       teams,
       matches,
@@ -154,8 +209,6 @@ export const getTournamentById = async (req, res) => {
     res.status(500).json({ message: error.message });
   }
 };
-
-
 
 export const setupTeamsAndGroups = async (req, res) => {
   const { groupsData, categoryGroupsData } = req.body;
@@ -170,39 +223,115 @@ export const setupTeamsAndGroups = async (req, res) => {
     // Authorize admin/creator or assigned Full/Tournament Editor
     const isCreator = tournament.creator.toString() === req.user._id.toString();
     const isEditor = tournament.editors.some(
-      (e) => e.user.toString() === req.user._id.toString() && (e.accessType === 'Full Editor' || e.accessType === 'Tournament Editor')
+      (e) =>
+        (!e.expiryDate || e.expiryDate > new Date()) &&
+        e.user.toString() === req.user._id.toString() &&
+        (e.accessType === 'Full Editor' ||
+          e.accessType === 'Tournament Editor'),
     );
 
     if (!isCreator && !isEditor) {
-      return res.status(403).json({ message: 'Access Denied: Not authorized to manage this tournament setup' });
+      return res
+        .status(403)
+        .json({
+          message:
+            'Access Denied: Not authorized to manage this tournament setup',
+        });
     }
 
     if (tournament.status !== 'Setup') {
-      return res.status(400).json({ message: 'Tournament has already started and cannot be reset.' });
+      return res
+        .status(400)
+        .json({
+          message: 'Tournament has already started and cannot be reset.',
+        });
     }
 
-    const categoriesToProcess = categoryGroupsData || [ { category: 'Default', groups: groupsData || [] } ];
+    const categoriesToProcess = categoryGroupsData || [
+      { category: 'Default', groups: groupsData || [] },
+    ];
 
+    if (
+      !Array.isArray(categoriesToProcess) ||
+      !categoriesToProcess.length ||
+      new Set(categoriesToProcess.map((x) => x.category)).size !==
+        categoriesToProcess.length ||
+      tournament.categories.some(
+        (cat) => !categoriesToProcess.some((x) => x.category === cat),
+      )
+    )
+      return res.status(400).json({ message: 'Provide all categories once' });
     for (const catData of categoriesToProcess) {
-      const catConfig = tournament.categorySettings.find(c => c.category === catData.category);
+      const catConfig = tournament.categorySettings.find(
+        (c) => c.category === catData.category,
+      );
       const numGroups = catConfig ? catConfig.numGroups : tournament.numGroups;
-      const topQualifiers = catConfig ? catConfig.topQualifiersPerGroup : tournament.topQualifiersPerGroup;
+      const topQualifiers = catConfig
+        ? catConfig.topQualifiersPerGroup
+        : tournament.topQualifiersPerGroup;
       const totalQualifiers = numGroups * topQualifiers;
-      
+      const size = catConfig?.teamsPerGroup ?? tournament.teamsPerGroup;
+      if (
+        !tournament.categories.includes(catData.category) ||
+        !Number.isInteger(topQualifiers) ||
+        topQualifiers < 1 ||
+        topQualifiers > size ||
+        size < 2 ||
+        catData.groups?.length !== numGroups ||
+        catData.groups.some((g) => g.teams?.length !== size)
+      )
+        return res
+          .status(400)
+          .json({ message: 'Check group sizes and qualifiers' });
+      const slots = catData.groups.flatMap((g) => g.teams);
+      const names = [];
+      for (const slot of slots) {
+        if (/singles/i.test(catData.category)) slot.players = [slot.name];
+        if (
+          slot.players?.length !==
+            (/singles/i.test(catData.category) ? 1 : 2) ||
+          slot.players.some((p) => typeof p !== 'string' || !p.trim())
+        )
+          return res.status(400).json({ message: 'Fill player names' });
+        names.push(...slot.players.map((p) => p.trim().toLowerCase()));
+      }
+      if (new Set(names).size !== names.length)
+        return res
+          .status(400)
+          .json({
+            message: 'Duplicate player in category. Use distinct names.',
+          });
+      for (const entry of tournament.entries.filter(
+        (x) => x.category === catData.category && x.status === 'Approved',
+      )) {
+        if (
+          !slots.some((x) => entry.players.every((p) => x.players.includes(p)))
+        )
+          return res
+            .status(409)
+            .json({ message: 'Place all approved entries first' });
+      }
+
       if (![2, 4, 8, 16, 32, 64].includes(totalQualifiers)) {
-        return res.status(400).json({ message: `Total qualifiers for category ${catData.category} must be a power of 2 (2, 4, 8, 16, 32, 64). Please adjust settings.` });
+        return res
+          .status(400)
+          .json({
+            message: `Total qualifiers for category ${catData.category} must be a power of 2 (2, 4, 8, 16, 32, 64). Please adjust settings.`,
+          });
       }
     }
 
     // Atomic status transition to lock concurrent setups
     const lockedTournament = await Tournament.findOneAndUpdate(
-      { _id: tournamentId, status: 'Setup' },
+      { _id: tournamentId, status: 'Setup', __v: tournament.__v },
       { $set: { status: 'Setting Up' } },
-      { new: true }
+      { new: true },
     );
 
     if (!lockedTournament) {
-      return res.status(400).json({ message: 'Setup is already in progress or has completed.' });
+      return res
+        .status(400)
+        .json({ message: 'Setup is already in progress or has completed.' });
     }
 
     // Setup transaction session with replica set fallback
@@ -233,7 +362,7 @@ export const setupTeamsAndGroups = async (req, res) => {
       for (const catData of categoriesToProcess) {
         categoryStatusUpdates.push({
           category: catData.category,
-          status: 'Group Stage'
+          status: 'Group Stage',
         });
 
         for (let i = 0; i < catData.groups.length; i++) {
@@ -245,7 +374,9 @@ export const setupTeamsAndGroups = async (req, res) => {
             const teamId = new mongoose.Types.ObjectId();
             teamIds.push(teamId);
 
-            const isSingles = catData.category.toLowerCase().includes('singles');
+            const isSingles = catData.category
+              .toLowerCase()
+              .includes('singles');
             const teamPayload = {
               _id: teamId,
               tournamentId,
@@ -308,19 +439,28 @@ export const setupTeamsAndGroups = async (req, res) => {
       }
 
       // Bulk write database insertions
-      if (groupsToInsert.length > 0) await Group.insertMany(groupsToInsert, opts);
+      if (groupsToInsert.length > 0)
+        await Group.insertMany(groupsToInsert, opts);
       if (teamsToInsert.length > 0) await Team.insertMany(teamsToInsert, opts);
-      if (standingsToInsert.length > 0) await Standing.insertMany(standingsToInsert, opts);
-      if (matchesToInsert.length > 0) await Match.insertMany(matchesToInsert, opts);
+      if (standingsToInsert.length > 0)
+        await Standing.insertMany(standingsToInsert, opts);
+      if (matchesToInsert.length > 0)
+        await Match.insertMany(matchesToInsert, opts);
 
       // Merge category statuses
-      const updatedCategoryStatus = lockedTournament.categoryStatus.map(cs => {
-        const match = categoryStatusUpdates.find(u => u.category === cs.category);
-        return match ? { category: cs.category, status: match.status } : cs;
-      });
+      const updatedCategoryStatus = lockedTournament.categoryStatus.map(
+        (cs) => {
+          const match = categoryStatusUpdates.find(
+            (u) => u.category === cs.category,
+          );
+          return match ? { category: cs.category, status: match.status } : cs;
+        },
+      );
 
-      categoryStatusUpdates.forEach(u => {
-        const exists = updatedCategoryStatus.some(cs => cs.category === u.category);
+      categoryStatusUpdates.forEach((u) => {
+        const exists = updatedCategoryStatus.some(
+          (cs) => cs.category === u.category,
+        );
         if (!exists) {
           updatedCategoryStatus.push(u);
         }
@@ -329,13 +469,14 @@ export const setupTeamsAndGroups = async (req, res) => {
       // Update parent tournament status
       await Tournament.updateOne(
         { _id: tournamentId },
-        { 
-          $set: { 
+        {
+          $set: {
             status: 'Group Stage',
-            categoryStatus: updatedCategoryStatus
-          } 
+            openCategories: [],
+            categoryStatus: updatedCategoryStatus,
+          },
         },
-        opts
+        opts,
       );
 
       if (transactionActive) {
@@ -355,7 +496,10 @@ export const setupTeamsAndGroups = async (req, res) => {
     }
   } catch (error) {
     // Reset status back to Setup if error occurred during setup
-    await Tournament.updateOne({ _id: tournamentId, status: 'Setting Up' }, { $set: { status: 'Setup' } });
+    await Tournament.updateOne(
+      { _id: tournamentId, status: 'Setting Up' },
+      { $set: { status: 'Setup' } },
+    );
     res.status(500).json({ message: error.message });
   }
 };
@@ -365,11 +509,13 @@ export const setupTeamsAndGroups = async (req, res) => {
 // @access  Private/Admin
 export const assignEditor = async (req, res) => {
   try {
-    const { email, accessType } = req.body;
+    const { email, accessType, assignedCategory, expiryDate } = req.body;
     const tournamentId = req.params.id;
 
     if (!email) {
-      return res.status(400).json({ message: 'Please provide an email address' });
+      return res
+        .status(400)
+        .json({ message: 'Please provide an email address' });
     }
 
     const tournament = await Tournament.findById(tournamentId);
@@ -380,25 +526,46 @@ export const assignEditor = async (req, res) => {
     // Only the creator or a Full Editor can assign other editors
     const isCreator = tournament.creator.toString() === req.user._id.toString();
     const isFullEditor = tournament.editors.some(
-      (e) => e.user.toString() === req.user._id.toString() && e.accessType === 'Full Editor'
+      (e) =>
+        (!e.expiryDate || e.expiryDate > new Date()) &&
+        e.user.toString() === req.user._id.toString() &&
+        e.accessType === 'Full Editor',
     );
 
     if (!isCreator && !isFullEditor) {
-      return res.status(403).json({ message: 'Access Denied: You do not have permission to assign editors' });
+      return res
+        .status(403)
+        .json({
+          message:
+            'Access Denied: You do not have permission to assign editors',
+        });
     }
 
     // Check if already an editor
     const user = await User.findOne({ email: email.toLowerCase() });
     if (user) {
-      const isAlreadyEditor = tournament.editors.some(e => e.user.toString() === user._id.toString());
+      const isAlreadyEditor = tournament.editors.some(
+        (e) => e.user.toString() === user._id.toString(),
+      );
       if (isAlreadyEditor) {
-        return res.status(400).json({ message: 'This user is already an editor for this tournament' });
+        return res
+          .status(400)
+          .json({
+            message: 'This user is already an editor for this tournament',
+          });
       }
     }
 
+    if (
+      accessType === 'Category Editor' &&
+      !tournament.categories.includes(assignedCategory)
+    )
+      return res.status(400).json({ message: 'Select category' });
+    if (expiryDate && !(Date.parse(expiryDate) > Date.now()))
+      return res.status(400).json({ message: 'Invalid expiry' });
     // Generate OTP
     const otp = generateOTP();
-    
+
     // Hash OTP for storage
     const salt = await bcrypt.genSalt(10);
     const otpHash = await bcrypt.hash(otp, salt);
@@ -407,8 +574,13 @@ export const assignEditor = async (req, res) => {
     const otpExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
     // Save or update EditorAssignment
-    let assignment = await EditorAssignment.findOne({ tournamentId, email: email.toLowerCase() });
+    let assignment = await EditorAssignment.findOne({
+      tournamentId,
+      email: email.toLowerCase(),
+    });
     if (assignment) {
+      assignment.assignedCategory = assignedCategory;
+      assignment.expiryDate = expiryDate;
       assignment.otpHash = otpHash;
       assignment.otpExpiresAt = otpExpiresAt;
       assignment.accessType = accessType || 'Tournament Editor';
@@ -417,25 +589,32 @@ export const assignEditor = async (req, res) => {
       await assignment.save();
     } else {
       assignment = await EditorAssignment.create({
+        assignedCategory,
+        expiryDate,
         tournamentId,
         email: email.toLowerCase(),
         accessType: accessType || 'Tournament Editor',
         otpHash,
         otpExpiresAt,
-        assignedBy: req.user._id
+        assignedBy: req.user._id,
       });
     }
 
     // Send email
     const message = `You have been invited to be an editor for the tournament "${tournament.name}".\n\nYour OTP is: ${otp}\n\nThis OTP will expire in 10 minutes.`;
-    
+
     try {
       await sendEmail({
         email: email.toLowerCase(),
         subject: 'Tournament Editor Invitation - OTP',
-        message
+        message,
       });
-      res.status(200).json({ message: 'OTP sent successfully to ' + email, assignmentId: assignment._id });
+      res
+        .status(200)
+        .json({
+          message: 'OTP sent successfully to ' + email,
+          assignmentId: assignment._id,
+        });
     } catch (error) {
       console.error(error);
       assignment.otpHash = undefined;
@@ -468,28 +647,42 @@ export const verifyEditor = async (req, res) => {
     // Only the creator or a Full Editor can verify editors
     const isCreator = tournament.creator.toString() === req.user._id.toString();
     const isFullEditor = tournament.editors.some(
-      (e) => e.user.toString() === req.user._id.toString() && e.accessType === 'Full Editor'
+      (e) =>
+        (!e.expiryDate || e.expiryDate > new Date()) &&
+        e.user.toString() === req.user._id.toString() &&
+        e.accessType === 'Full Editor',
     );
 
     if (!isCreator && !isFullEditor) {
-      return res.status(403).json({ message: 'Access Denied: You do not have permission to verify editors' });
+      return res
+        .status(403)
+        .json({
+          message:
+            'Access Denied: You do not have permission to verify editors',
+        });
     }
 
-    const assignment = await EditorAssignment.findOne({ 
-      tournamentId, 
-      email: email.toLowerCase() 
+    const assignment = await EditorAssignment.findOne({
+      tournamentId,
+      email: email.toLowerCase(),
     });
 
     if (!assignment) {
-      return res.status(404).json({ message: 'No assignment request found for this email' });
+      return res
+        .status(404)
+        .json({ message: 'No assignment request found for this email' });
     }
 
     if (assignment.isVerified) {
-      return res.status(400).json({ message: 'This editor is already verified' });
+      return res
+        .status(400)
+        .json({ message: 'This editor is already verified' });
     }
 
     if (assignment.otpExpiresAt < new Date()) {
-      return res.status(400).json({ message: 'OTP has expired. Please request a new one.' });
+      return res
+        .status(400)
+        .json({ message: 'OTP has expired. Please request a new one.' });
     }
 
     const isMatch = await bcrypt.compare(otp, assignment.otpHash);
@@ -499,11 +692,11 @@ export const verifyEditor = async (req, res) => {
 
     // Check if User exists
     let user = await User.findOne({ email: email.toLowerCase() });
-    
+
     // Auto-create user if doesn't exist
     if (!user) {
       const defaultPassword = Math.random().toString(36).slice(-8) + 'A1!'; // Generate random password
-      
+
       const randomSuffix = Math.random().toString(36).substring(2, 8);
       user = await User.create({
         username: `${email.split('@')[0]}_${randomSuffix}`, // Ensure unique username
@@ -519,7 +712,7 @@ export const verifyEditor = async (req, res) => {
         await sendEmail({
           email: email.toLowerCase(),
           subject: 'Account Created - Pickleball Tournaments',
-          message
+          message,
         });
       } catch (err) {
         console.error('Failed to send password email, but user was created.');
@@ -533,26 +726,29 @@ export const verifyEditor = async (req, res) => {
     await assignment.save();
 
     // Add to tournament editors
-    const isAlreadyEditor = tournament.editors.some(e => e.user.toString() === user._id.toString());
-    
+    const isAlreadyEditor = tournament.editors.some(
+      (e) => e.user.toString() === user._id.toString(),
+    );
+
     if (!isAlreadyEditor) {
       tournament.editors.push({
         user: user._id,
-        accessType: assignment.accessType
+        assignedCategory: assignment.assignedCategory,
+        expiryDate: assignment.expiryDate,
+        accessType: assignment.accessType,
       });
       await tournament.save();
     }
 
-    res.status(200).json({ 
+    res.status(200).json({
       message: 'Editor verified and added successfully',
       editor: {
         _id: user._id,
         name: user.name,
         email: user.email,
-        accessType: assignment.accessType
-      }
+        accessType: assignment.accessType,
+      },
     });
-
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -574,11 +770,19 @@ export const updateTournament = async (req, res) => {
 
     // Only creator can update tournament settings
     if (tournament.creator.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ message: 'Access Denied: Only the creator can modify settings' });
+      return res
+        .status(403)
+        .json({
+          message: 'Access Denied: Only the creator can modify settings',
+        });
     }
 
     if (tournament.status !== 'Setup') {
-      return res.status(400).json({ message: 'Tournament cannot be modified after it has started.' });
+      return res
+        .status(400)
+        .json({
+          message: 'Tournament cannot be modified after it has started.',
+        });
     }
 
     const {
@@ -597,6 +801,13 @@ export const updateTournament = async (req, res) => {
       tieBreakerRules,
     } = req.body;
 
+    if (
+      ![1, 3, 5].includes(Number(numberOfSets ?? 3)) ||
+      ![winningPoints ?? 11, minimumLead ?? 2].every(
+        (n) => Number.isSafeInteger(Number(n)) && n > 0,
+      )
+    )
+      return res.status(400).json({ message: 'Invalid scoring format' });
     if (name) tournament.name = name;
     if (location) tournament.location = location;
     if (startDate) tournament.startDate = startDate;
@@ -605,9 +816,11 @@ export const updateTournament = async (req, res) => {
     if (adminPhone) tournament.adminPhone = adminPhone;
     if (adminEmail) tournament.adminEmail = adminEmail;
     if (ruleset) tournament.ruleset = ruleset;
-    if (winningPoints !== undefined) tournament.winningPoints = Number(winningPoints);
+    if (winningPoints !== undefined)
+      tournament.winningPoints = Number(winningPoints);
     if (minimumLead !== undefined) tournament.minimumLead = Number(minimumLead);
-    if (numberOfSets !== undefined) tournament.numberOfSets = Number(numberOfSets);
+    if (numberOfSets !== undefined)
+      tournament.numberOfSets = Number(numberOfSets);
     if (rallyScoring !== undefined) tournament.rallyScoring = !!rallyScoring;
     if (tieBreakerRules) tournament.tieBreakerRules = tieBreakerRules;
 
@@ -634,7 +847,11 @@ export const deleteTournament = async (req, res) => {
 
     // Only creator can delete tournament
     if (tournament.creator.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ message: 'Access Denied: Only the creator can delete this tournament' });
+      return res
+        .status(403)
+        .json({
+          message: 'Access Denied: Only the creator can delete this tournament',
+        });
     }
 
     const tournamentId = tournament._id;
@@ -662,10 +879,14 @@ export const deleteTournament = async (req, res) => {
       }
       session.endSession();
 
-      res.json({ message: 'Tournament and all related data deleted successfully' });
+      res.json({
+        message: 'Tournament and all related data deleted successfully',
+      });
     } catch (innerError) {
       if (transactionActive) {
-        try { await session.abortTransaction(); } catch (e) {}
+        try {
+          await session.abortTransaction();
+        } catch (e) {}
       }
       session.endSession();
       throw innerError;
@@ -687,29 +908,43 @@ export const removeEditor = async (req, res) => {
 
     // Only creator can remove editors
     if (tournament.creator.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ message: 'Access Denied: Only the creator can remove editors' });
+      return res
+        .status(403)
+        .json({
+          message: 'Access Denied: Only the creator can remove editors',
+        });
     }
 
     const { editorId } = req.params;
 
     // Find and remove from editors array
-    const editorIndex = tournament.editors.findIndex(e => e._id.toString() === editorId || e.user.toString() === editorId);
+    const editorIndex = tournament.editors.findIndex(
+      (e) => e._id.toString() === editorId || e.user.toString() === editorId,
+    );
     if (editorIndex === -1) {
-      return res.status(404).json({ message: 'Editor not found in this tournament' });
+      return res
+        .status(404)
+        .json({ message: 'Editor not found in this tournament' });
     }
 
     const editorObj = tournament.editors[editorIndex];
-    
+
     // Also remove EditorAssignment if exists
     const user = await User.findById(editorObj.user);
     if (user) {
-      await EditorAssignment.deleteOne({ tournamentId: tournament._id, email: user.email.toLowerCase() });
+      await EditorAssignment.deleteOne({
+        tournamentId: tournament._id,
+        email: user.email.toLowerCase(),
+      });
     }
 
     tournament.editors.splice(editorIndex, 1);
     await tournament.save();
 
-    res.json({ message: 'Editor removed successfully', editors: tournament.editors });
+    res.json({
+      message: 'Editor removed successfully',
+      editors: tournament.editors,
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

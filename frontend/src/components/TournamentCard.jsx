@@ -1,7 +1,6 @@
 /**
  * Tournament preview card with status badges and quick registration action.
  */
-import React from 'react';
 import { Link } from 'react-router-dom';
 import { Shield, Users, Activity, ExternalLink } from 'lucide-react';
 
@@ -38,7 +37,7 @@ const TournamentCard = ({ tournament }) => {
       <div style={styles.details}>
         <div style={styles.detailItem}>
           <Activity size={16} color="var(--color-accent)" />
-          <span>Type: {tournament.type}</span>
+          <span>{tournament.liveCount||0} live matches</span>
         </div>
         <div style={styles.detailItem}>
           <Users size={16} color="var(--color-primary)" />

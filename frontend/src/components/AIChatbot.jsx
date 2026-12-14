@@ -1,10 +1,10 @@
 /**
  * AI assistant widget for answering tournament FAQs and rule questions.
  */
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
-import { MessageSquare, Send, X, Bot, AlertTriangle, Sparkles } from 'lucide-react';
+import { useAuth } from '../context/session';
+import {  Send, X, Bot, AlertTriangle, Sparkles } from 'lucide-react';
 import './AIChatbot.css';
 
 // Simple parser to render basic markdown safely (bold, bullet points, numbered lists, line breaks)
@@ -59,7 +59,7 @@ const parseMarkdown = (text) => {
 };
 
 const AIChatbot = () => {
-  const { user, token, API_URL } = useAuth();
+  const { token, API_URL } = useAuth();
   const location = useLocation();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([
@@ -83,19 +83,6 @@ const AIChatbot = () => {
       messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
     }
   }, [messages, isOpen]);
-
-  // If user logs out, clear chat history and close
-  useEffect(() => {
-    if (!user) {
-      setIsOpen(false);
-      setMessages([
-        {
-          role: 'assistant',
-          content: 'Hii! Main aapka Pickleball Tournament Assistant hoon. 🏓\n\nAap mujhse is tournament ke schedule, standings, match scores, ya rules ke baare mein kuch bhi puch sakte hain. Kaise madad karu aapki?'
-        }
-      ]);
-    }
-  }, [user]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
